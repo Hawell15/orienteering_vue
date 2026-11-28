@@ -7,6 +7,11 @@ class RelayResult < ApplicationRecord
   belongs_to :group
   belongs_to :category
 
+  # Leg count of the group as known by the importer (SportOrg bibs). Groups of
+  # one relay may differ (3-leg elite, 4-leg youth), so this overrides the
+  # competition-wide default when given.
+  attr_accessor :legs_count
+
   validate :leg_count_matches_relay_type
   validate :legs_in_same_group
 
@@ -41,10 +46,19 @@ class RelayResult < ApplicationRecord
   }
 
   def expected_leg_count
-    EXPECTED_LEG_COUNTS[group&.competition&.distance_type]
+    return legs_count.to_i if legs_count.to_i.positive?
+
+    group_leg_count || EXPECTED_LEG_COUNTS[group&.competition&.distance_type]
   end
 
   private
+
+  # Teams already stored in the group fix its leg count.
+  def group_leg_count
+    return if group_id.blank?
+
+    RelayResult.where(group_id: group_id).where.not(id: id).pick(:results_id)&.size
+  end
 
   def leg_count_matches_relay_type
     expected = expected_leg_count

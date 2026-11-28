@@ -123,6 +123,68 @@ RSpec.describe RelayHtmlParser do
       expect(places).to eq([ 2 ])
     end
 
+    it "accepts a group whose own leg count differs from the competition type" do
+      data = race_data.deep_dup
+      # Team 601 gets a 4th leg; the group's leg count is now 4 although the
+      # competition is a classic (3-leg) relay. Team 602 keeps 3 legs => incomplete.
+      data["persons"] << { "id" => "p7", "bib" => 4601, "group_id" => "g1", "organization_id" => "org-tiras", "sex" => 0, "surname" => "Golovei", "name" => "Victor", "birth_date" => "1990-01-01" }
+      data["results"] << { "person_id" => "p7", "place" => 1, "order" => 4, "result" => "00:30:00", "result_msec" => 1800000, "result_relay_msec" => 8137000, "status" => 1 }
+      path = build_html_file(data)
+
+      RelayHtmlParser.new(path, relay_type: "classic").convert
+      group  = Group.find_by(group_name: "M21")
+      relays = RelayResult.where(group: group)
+      expect(relays.pluck(:place)).to eq([ 1 ])
+      expect(relays.first.results_id.size).to eq(4)
+    end
+
+    it "orders legs by the bib leg number when the export has no order field" do
+      data = race_data.deep_dup
+      data["results"].each { |r| r.delete("order") }
+      data["results"].each { |r| r.delete("result_relay_msec") }
+      data["results"] = data["results"].reverse
+      path = build_html_file(data)
+
+      RelayHtmlParser.new(path, relay_type: "classic").convert
+      relay = RelayResult.find_by(place: 1)
+      legs  = relay.results_id.map { |id| Result.find(id) }
+      expect(legs.map { |r| r.membership.runner.surname }).to eq(%w[Artiom Anatolii Ivan])
+      expect(relay.time).to eq((2447000 + 1797000 + 2093000) / 1000)
+    end
+
+    it "attaches legs of a mixed MW group to existing runners regardless of gender" do
+      existing = Runner.create!(club: club, category: no_category, best_category: no_category,
+                                runner_name: "Fomiciov", surname: "Anatolii", gender: "W", yob: 1997)
+      data = race_data.deep_dup
+      data["groups"][0]["name"] = "MW21"
+      path = build_html_file(data)
+
+      RelayHtmlParser.new(path, relay_type: "classic").convert
+      expect(Runner.where(runner_name: "Fomiciov", surname: "Anatolii").count).to eq(1)
+      expect(existing.reload.gender).to eq("W")
+      expect(existing.results.count).to eq(1)
+    end
+
+    it "keeps a ranked leg with status 16 (marked but still placed)" do
+      data = race_data.deep_dup
+      data["results"][2]["status"] = 16 # team 1 last leg, still has place 1 and a time
+      path = build_html_file(data)
+
+      RelayHtmlParser.new(path, relay_type: "classic").convert
+      group  = Group.find_by(group_name: "M21")
+      expect(RelayResult.where(group: group).pluck(:place).sort).to eq([ 1, 2 ])
+    end
+
+    it "skips a status 16 leg without a time" do
+      data = race_data.deep_dup
+      data["results"][2].merge!("status" => 16, "result_msec" => 0)
+      path = build_html_file(data)
+
+      RelayHtmlParser.new(path, relay_type: "classic").convert
+      group = Group.find_by(group_name: "M21")
+      expect(RelayResult.where(group: group).pluck(:place)).to eq([ 2 ])
+    end
+
     it "skips teams that don't have the expected leg count" do
       data = race_data.deep_dup
       data["results"].shift # team 1 now only has 2 legs

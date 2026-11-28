@@ -82,6 +82,7 @@ class GroupCategoriesProcessor
 
   def get_percent_hash
     clasa = @group.clasa.to_i
+    return {} if clasa < 1
     return {} if main_results.size < min_results_size
 
     get_rang_percents(@group.rang.to_i).map do |k, v|

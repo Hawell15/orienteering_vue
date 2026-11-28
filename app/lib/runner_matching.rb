@@ -23,7 +23,7 @@ module RunnerMatching
   private
 
   def self.filter_runners_by_options(options)
-    runners = Runner.where(gender: options[:gender])
+    runners = options[:gender].present? ? Runner.where(gender: options[:gender]) : Runner.all
 
     yob = options[:yob]
 

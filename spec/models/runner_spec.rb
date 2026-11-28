@@ -196,6 +196,16 @@ RSpec.describe Runner, type: :model do
     end
   end
 
+  describe ".matching_runner with a blank gender" do
+    it "matches the checksum of either gender" do
+      runner = Runner.create!(club: club, category: category, best_category: category,
+                              runner_name: "Ana", surname: "Pop", gender: "W", yob: 1999)
+
+      result = Runner.matching_runner(wre_id: -1, id: -1, "runner_name" => "Ana", "surname" => "Pop", "yob" => 1999, "gender" => nil)
+      expect(result).to include(runner)
+    end
+  end
+
   describe ".update_yob" do
     it "updates yob when runner yob is zero" do
       runner = Runner.create!(club: club, category: category, best_category: category, runner_name: "A", surname: "B", gender: "M", yob: 0)

@@ -81,11 +81,16 @@ class Runner < ApplicationRecord
     end
   }
 
+  # With a blank gender (mixed relay legs, open groups) the exact match tries
+  # every gender, so an existing runner is found instead of duplicated.
   scope :matching_runner, lambda { |options|
-    where("wre_id = :wre_id or id = :id or checksum = :checksum",
+    genders   = options["gender"].presence ? [ options["gender"] ] : [ "M", "W", nil ]
+    checksums = genders.map { |gender| get_checksum(*options.values_at("runner_name", "surname", "yob"), gender) }
+
+    where("wre_id = :wre_id or id = :id or checksum in (:checksums)",
           wre_id: options[:wre_id],
           id: options[:id],
-          checksum: get_checksum(*options.values_at("runner_name", "surname", "yob", "gender")))
+          checksums: checksums)
   }
 
   def self.add_runner(params, skip_matching = false)

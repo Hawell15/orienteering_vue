@@ -110,7 +110,7 @@ class YearReprocessor
   def process_competition!(competition)
     return process_wre_competition!(competition) if competition.wre_id.present?
 
-    processor_class = competition.relay? ? RelayGroupCategoriesProcessor : GroupCategoriesProcessor
+    processor_class = competition.categories_processor_class
 
     competition.groups.order(:id).each do |group|
       scope = competition.relay? ? group.relay_results : group.results
