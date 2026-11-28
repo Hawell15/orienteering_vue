@@ -78,6 +78,7 @@ RSpec.describe RelayGroupCategoriesProcessor do
       place:       place,
       time:        time,
       date:        competition.date,
+      legs_count:  runners.size,
       results_id:  legs.map(&:id)
     )
   end
@@ -111,6 +112,15 @@ RSpec.describe RelayGroupCategoriesProcessor do
 
       processor = described_class.new(group)
       expect(processor.rang_results.size).to eq(12) # 3 top teams × 4 legs
+    end
+
+    it "takes 12 runners from the group's own leg count, whatever the competition type" do
+      competition.update!(distance_type: "Ștafetă sprint")
+      5.times { |i| make_team(runners_for("T#{i}_", 3), place: i + 1, time: 5400) } # 3-leg group in a sprint relay
+
+      processor = described_class.new(group)
+      expect(processor.rang_results.size).to eq(12) # 4 top teams × 3 legs
+      expect(processor.rang_results.map(&:place).max).to eq(4)
     end
   end
 

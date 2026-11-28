@@ -55,6 +55,21 @@ RSpec.describe Competition, type: :model do
     end
   end
 
+  describe "#knockout? and #categories_processor_class" do
+    it "detects Knock-out Sprint in both spellings" do
+      expect(Competition.new(distance_type: "Knock-out Sprint").knockout?).to be(true)
+      expect(Competition.new(distance_type: "KnockOutSprint").knockout?).to be(true)
+      expect(Competition.new(distance_type: "Sprint").knockout?).to be(false)
+      expect(Competition.new(distance_type: nil).knockout?).to be(false)
+    end
+
+    it "picks the processor by distance type" do
+      expect(Competition.new(distance_type: "Knock-out Sprint").categories_processor_class).to eq(KnockoutGroupCategoriesProcessor)
+      expect(Competition.new(distance_type: "Ștafetă clasică").categories_processor_class).to eq(RelayGroupCategoriesProcessor)
+      expect(Competition.new(distance_type: "Sprint").categories_processor_class).to eq(GroupCategoriesProcessor)
+    end
+  end
+
   describe ".get_checksum" do
     it "returns consistent checksum for same inputs" do
       checksum1 = Competition.get_checksum("Test", Date.new(2025, 1, 1), "Sprint", nil)

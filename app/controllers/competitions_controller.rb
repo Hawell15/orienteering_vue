@@ -193,12 +193,10 @@ class CompetitionsController < ApplicationController
       group = @competition.groups.find(gp[:id])
       group.update!(clasa: gp[:clasa])
 
-      processor, scope = group.competition.relay? ?
-                          [ RelayGroupCategoriesProcessor, group.relay_results ] :
-                          [ GroupCategoriesProcessor,      group.results ]
+      scope = group.competition.relay? ? group.relay_results : group.results
       next if scope.blank?
 
-      processor.new(group).get_rang_and_categories
+      group.competition.categories_processor_class.new(group).get_rang_and_categories
     end
   end
 
