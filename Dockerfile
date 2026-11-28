@@ -23,13 +23,16 @@ RUN apt-get update -qq && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
 # Set production environment. Puppeteer uses the system Chromium instead of
-# downloading its own copy.
+# downloading its own copy. SOLID_QUEUE_IN_PUMA runs the Solid Queue
+# supervisor (workers + recurring scheduler, config/recurring.yml) inside
+# Puma, so the single Railway web service also executes background jobs.
 ENV RAILS_ENV="production" \
     BUNDLE_DEPLOYMENT="1" \
     BUNDLE_PATH="/usr/local/bundle" \
     BUNDLE_WITHOUT="development" \
     PUPPETEER_SKIP_DOWNLOAD="true" \
-    PUPPETEER_EXECUTABLE_PATH="/usr/bin/chromium"
+    PUPPETEER_EXECUTABLE_PATH="/usr/bin/chromium" \
+    SOLID_QUEUE_IN_PUMA="1"
 
 # Throw-away build stage to reduce size of final image
 FROM base AS build
