@@ -145,7 +145,7 @@
             </button>
             <div class="collapse" id="resultsTable">
                 <div class="section-body">
-                    <ResultsTable :elements="results" :hidden-columns="['full_name']" @order="orderResultTable"></ResultsTable>
+                    <ResultsTable :elements="results" :hidden-columns="['full_name', 'yob']" @order="orderResultTable"></ResultsTable>
                 </div>
             </div>
         </div>

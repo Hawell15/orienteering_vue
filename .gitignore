@@ -42,3 +42,10 @@ node_modules
 vendor/bundle/
 
 db_backups/
+db/dumps/
+
+# Local exercises, lessons, backups and reports
+SQL_EXERCISES.md
+sql_lesson*
+*_REPORT.md
+*_backup_*.json

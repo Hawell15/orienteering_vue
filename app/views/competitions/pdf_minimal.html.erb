@@ -147,7 +147,7 @@
       <% end %>
 
       <% if group.rang %>
-        <% percent_and_time_data = GroupCategoriesProcessor.new(group).get_percent_and_times %>
+        <% percent_and_time_data = group.competition.categories_processor_class.new(group).get_percent_and_times %>
         <% if percent_and_time_data.any? %>
           <div class="stats">
             <div class="title">Procente pe categorii · Rang <span class="mono"><%= group.rang.to_i %></span></div>

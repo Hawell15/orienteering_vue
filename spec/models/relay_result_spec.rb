@@ -39,6 +39,21 @@ RSpec.describe RelayResult do
     end
   end
 
+  describe "leg count overrides" do
+    it "accepts the importer's legs_count over the competition default" do
+      relay = RelayResult.new(group: sprint_group, category: cat, place: 1, time: 5400, team: "MDA-1", date: Date.today, legs_count: 3, results_id: [ 1, 2, 3 ])
+      expect(relay).to be_valid
+    end
+
+    it "requires new teams to match the leg count already stored in the group" do
+      RelayResult.create!(group: sprint_group, category: cat, place: 1, time: 5400, team: "MDA-1", date: Date.today, legs_count: 3, results_id: [ 1, 2, 3 ])
+
+      relay = RelayResult.new(group: sprint_group, category: cat, place: 2, time: 5600, team: "MDA-2", date: Date.today, results_id: [ 4, 5, 6, 7 ])
+      expect(relay).not_to be_valid
+      expect(relay.errors[:results_id].first).to include("3")
+    end
+  end
+
   describe "legs_in_same_group validation" do
     let!(:club)       { Club.find_or_create_by!(id: Club::DEFAULT_CLUB_ID) { |c| c.club_name = "Default" } }
     let!(:other_group) { Group.create!(competition: classic_competition, group_name: "W21S") }

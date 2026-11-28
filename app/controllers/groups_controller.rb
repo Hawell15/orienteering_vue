@@ -96,7 +96,7 @@ class GroupsController < ApplicationController
   end
 
   def processor_for(group)
-    group.competition.relay? ? RelayGroupCategoriesProcessor : GroupCategoriesProcessor
+    group.competition.categories_processor_class
   end
 
   # Only allow a list of trusted parameters through.

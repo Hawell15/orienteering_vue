@@ -140,6 +140,39 @@ RSpec.describe ResultProcessor do
       end
     end
 
+    context "when the runner already has a result in the group via a different membership" do
+      let!(:other_club) { Club.create!(club_name: "Moldova WRE") }
+      let!(:other_membership) { Membership.create!(runner: runner, club: other_club) }
+      let!(:existing) { Result.create!(group: group, membership: membership, category: no_category, date: Date.new(2025, 6, 1), status: Result::UNCONFIRMED) }
+
+      it "returns the existing result instead of creating a duplicate" do
+        processor = ResultProcessor.new(build_params(membership: other_club.club_name))
+        returned = nil
+        expect {
+          returned = processor.add_result
+        }.not_to change(Result, :count)
+        expect(returned).to eq(existing)
+      end
+
+      it "still creates a result for the same runner on a different date" do
+        processor = ResultProcessor.new(build_params(membership: other_club.club_name, date: Date.new(2025, 7, 1)))
+        expect {
+          processor.add_result
+        }.to change(Result, :count).by(1)
+      end
+
+      it "does not match results of another runner in the same group" do
+        other_runner = Runner.create!(
+          club: club, category: no_category, best_category: no_category,
+          runner_name: "Jane", surname: "Doe", gender: "F", yob: 2001
+        )
+        processor = ResultProcessor.new(build_params(runner_id: other_runner.id))
+        expect {
+          processor.add_result
+        }.to change(Result, :count).by(1)
+      end
+    end
+
     context "with better_category? logic" do
       it "sets status to confirmed when assigning a better category (reduction group)" do
         processor = ResultProcessor.new(build_params(group_id: reduction_group.id, category_id: cat4.id))

@@ -4,6 +4,7 @@
             <tr>
                 <th v-if="isVisible('place')" class="sortable" @click="orderTable('place')">Locul</th>
                 <th v-if="isVisible('full_name')" class="sortable" @click="orderTable('full_name')">Sportiv</th>
+                <th v-if="isVisible('yob')" class="sortable" @click="orderTable('yob')">Anul nașterii</th>
                 <th v-if="isVisible('club_name')" class="sortable" @click="orderTable('club_name')">Club</th>
                 <th v-if="isVisible('runner_category_name')" class="sortable" @click="orderTable('runner_category_name')">Categoria actuală</th>
                 <th v-if="isVisible('time')" class="sortable" @click="orderTable('time')">Timpul</th>
@@ -21,6 +22,7 @@
             <tr v-for="element in elements" :key="element.id">
                 <td v-if="isVisible('place')">{{ element.place }}</td>
                 <td v-if="isVisible('full_name')"><a :href="`/runners/${element.runner_id}`">{{ element.full_name }}</a></td>
+                <td v-if="isVisible('yob')">{{ element.yob }}</td>
                 <td v-if="isVisible('club_name')"><a :href="`/clubs/${element.club_id}`">{{ element.club_name }}</a></td>
                 <td v-if="isVisible('runner_category_name')"><a :href="`/categories/${element.runner_category_id}`">{{ element.runner_category_name }}</a></td>
                 <td v-if="isVisible('time')">{{ formatResultTime(element.time) }}</td>

@@ -59,6 +59,13 @@ RSpec.describe RunnerMatching do
       expect(result).to be_nil
     end
 
+    it "ignores gender when the search gives none" do
+      result = RunnerMatching.get_runner_by_matching(
+        runner_name: "Ivan", surname: "Petrov", gender: nil, yob: 2000
+      )
+      expect(result).to eq(runner)
+    end
+
     it "filters by yob within ±1 range" do
       result = RunnerMatching.get_runner_by_matching(
         runner_name: "Ivan", surname: "Petrov", gender: "M", yob: 2001
