@@ -7,22 +7,32 @@ class Runner < ApplicationRecord
 
   before_save :add_checksum
 
+  # Largest id the search matches directly; keeps absurd numbers from
+  # overflowing the integer wre_id column.
+  MAX_SEARCH_ID = 2**31 - 1
+
+  # Matches name, club name, and — for a numeric term — the runner id or
+  # WRE id. The id conditions are only added when the term is numeric: a
+  # placeholder bound to nil (":id IS NOT NULL") has no type in a prepared
+  # statement, and Postgres rejects it with "could not determine data type
+  # of parameter" in production, where Rails sends binds instead of literals.
   scope :search, ->(search) {
     next all if search.blank?
 
-    term = "%#{search.downcase}%"
+    conditions = [
+      "LOWER(CONCAT(runners.runner_name, ' ', runners.surname)) LIKE :term",
+      "LOWER(CONCAT(runners.surname, ' ', runners.runner_name)) LIKE :term",
+      "LOWER(clubs.club_name) LIKE :term"
+    ]
+    binds = { term: "%#{search.downcase}%" }
 
-    where(
-      <<~SQL, term: term, id: (Integer(search) rescue nil)
-        (
-          LOWER(CONCAT(runners.runner_name, ' ', runners.surname)) LIKE :term OR
-          LOWER(CONCAT(runners.surname, ' ', runners.runner_name)) LIKE :term OR
-          LOWER(clubs.club_name) LIKE :term OR
-          (:id IS NOT NULL AND runners.id = :id) OR
-          (:id IS NOT NULL AND runners.wre_id = :id)
-        )
-      SQL
-    )
+    id = Integer(search, exception: false)
+    if id && id.between?(1, MAX_SEARCH_ID)
+      conditions << "runners.id = :id" << "runners.wre_id = :id"
+      binds[:id] = id
+    end
+
+    where("(#{conditions.join(" OR ")})", **binds)
   }
 
   scope :sorting, ->(sort_by, direction) {

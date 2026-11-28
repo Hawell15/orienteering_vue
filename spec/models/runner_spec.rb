@@ -52,6 +52,34 @@ RSpec.describe Runner, type: :model do
       result = Runner.search("")
       expect(result).to include(runner1, runner2)
     end
+
+    it "matches the name case-insensitively in both orders" do
+      expect(Runner.joins(:club).search("john d")).to contain_exactly(runner1)
+      expect(Runner.joins(:club).search("Smith Jane")).to contain_exactly(runner2)
+    end
+
+    it "matches the club name" do
+      expect(Runner.joins(:club).search("alpha")).to contain_exactly(runner2)
+    end
+
+    it "matches the runner id or wre_id for a numeric term" do
+      runner2.update!(wre_id: 777_001)
+
+      expect(Runner.joins(:club).search(runner1.id.to_s)).to contain_exactly(runner1)
+      expect(Runner.joins(:club).search("777001")).to contain_exactly(runner2)
+    end
+
+    it "does not bind an id for a non-numeric term" do
+      sql = Runner.joins(:club).search("cio").to_sql
+
+      expect(sql).not_to include("runners.id")
+      expect(sql).not_to include("wre_id")
+    end
+
+    it "ignores ids outside the integer range" do
+      expect { Runner.joins(:club).search("99999999999999").to_a }.not_to raise_error
+      expect(Runner.joins(:club).search("99999999999999").to_sql).not_to include("wre_id")
+    end
   end
 
   describe ".sorting" do
