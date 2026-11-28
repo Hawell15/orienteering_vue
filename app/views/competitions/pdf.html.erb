@@ -194,7 +194,7 @@
         <% end %>
         <hr>
          <% if group.rang %>
-            <% percent_and_time_data = GroupCategoriesProcessor.new(group).get_percent_and_times %>
+            <% percent_and_time_data = group.competition.categories_processor_class.new(group).get_percent_and_times %>
             <div class="half">
                 <div>
                     <p>

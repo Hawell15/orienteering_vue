@@ -10,6 +10,18 @@ class Competition < ApplicationRecord
     distance_type.to_s.in?(RELAY_DISTANCE_TYPES)
   end
 
+  # "Knock-out Sprint" and the older "KnockOutSprint" spelling both count.
+  def knockout?
+    distance_type.to_s.downcase.delete("^a-z") == "knockoutsprint"
+  end
+
+  def categories_processor_class
+    return RelayGroupCategoriesProcessor    if relay?
+    return KnockoutGroupCategoriesProcessor if knockout?
+
+    GroupCategoriesProcessor
+  end
+
   scope :search, ->(val) {
     sanitized = "%#{sanitize_sql_like(val.to_s.downcase)}%"
     where("LOWER(competition_name) LIKE :search OR LOWER(country) LIKE :search OR LOWER(location) LIKE :search", search: sanitized)

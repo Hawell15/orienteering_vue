@@ -1,3 +1,7 @@
+# Recurring jobs run by the Solid Queue scheduler. In production the
+# supervisor runs inside Puma (SOLID_QUEUE_IN_PUMA, see Dockerfile), so no
+# separate worker service is needed on Railway.
+#
 # examples:
 #   periodic_cleanup:
 #     class: CleanSoftDeletedRecordsJob
@@ -13,3 +17,9 @@ production:
   clear_solid_queue_finished_jobs:
     command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
     schedule: every hour at minute 12
+
+  # WRE import, expired categories, runner category check — every morning 06:00 UTC.
+  daily_maintenance:
+    class: DailyMaintenanceJob
+    queue: default
+    schedule: at 6am every day UTC

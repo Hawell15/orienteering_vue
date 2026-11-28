@@ -1,5 +1,9 @@
 class RelayGroupCategoriesProcessor < GroupCategoriesProcessor
-  # Top-N teams whose legs contribute their runners' category points to the
+  # The group rang is built from the runners of the best teams: 12 runners in
+  # total, i.e. the best 4 teams of a 3-leg group or the best 3 teams of a
+  # 4-leg group. The leg count is read from the group's own teams; the
+  # competition type is only a fallback for groups without teams.
+  RANG_RUNNERS   = 12
   RANG_TOP_TEAMS = {
     "Ștafetă sprint"  => 3,
     "Ștafetă clasică" => 4
@@ -47,6 +51,9 @@ class RelayGroupCategoriesProcessor < GroupCategoriesProcessor
   private
 
   def rang_top_teams
+    legs = main_results.first&.results_id&.size.to_i
+    return [ RANG_RUNNERS / legs, 1 ].max if legs.positive?
+
     RANG_TOP_TEAMS.fetch(@group.competition.distance_type, 4)
   end
 end
