@@ -8,7 +8,7 @@
         <div class="subtitle">
           <span>Format acceptat:</span>
           <span class="dot">·</span>
-          <span><b>JSON</b></span>
+          <span><b>JSON</b> (rezultate sau export competiție)</span>
           <span class="dot">·</span>
           <span><b>HTML</b> (SportOrg)</span>
         </div>

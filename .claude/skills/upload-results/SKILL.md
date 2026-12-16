@@ -1,6 +1,6 @@
 ---
 name: upload-results
-description: Import a results file (JSON or SportOrg HTML) from ~/Downloads as a competition on localhost, the same way the /parser/file_results upload form does. First syncs the local database from Railway production, then imports via bin/rails runner, walks the runner checks (file vs DB, new-runner merges, genders, ECN), and finally writes a patched copy of the results file with the corrected runner names for the manual upload on production.
+description: Import a results file (JSON or SportOrg HTML) from ~/Downloads as a competition on localhost, the same way the /parser/file_results upload form does. First syncs the local database from Railway production, then imports via bin/rails runner, walks the runner checks (file vs DB, new-runner merges, genders, ECN), and finally exports the checked competition as a database-structured JSON (CompetitionJsonExporter) for the manual upload on production; the original results file is never modified.
 argument-hint: <file-name-in-Downloads> [info-file]
 ---
 
@@ -10,7 +10,7 @@ Arguments: `$ARGUMENTS` — name of the results file inside `~/Downloads` (a bar
 
 Optional second argument: the competition info / regulation document in `~/Downloads` (PDF, Word, image), used for the competition details (Step 4) and ECN coefficients (Step 7).
 
-Work through the steps in order. Do not skip the interactive steps. The whole flow runs on **localhost**: production is never written to by this command. Production gets the result at the end as a patched results file (Step 8) that the user uploads by hand on `https://www.baza-orientare.md/parser/file_results`.
+Work through the steps in order. Do not skip the interactive steps. The whole flow runs on **localhost**: production is never written to by this command. Production gets the result at the end as a database-structured JSON export of the checked competition (Step 8) that the user uploads by hand on `https://www.baza-orientare.md/parser/file_results`. The original results file is never modified.
 
 ## Step 0 — Sync the local database from production (interactive, destructive for local data)
 
@@ -73,7 +73,7 @@ If the runner raises, report the exception class, message and the first few back
 
 ## Step 4 — Report and competition details (interactive, ask before editing)
 
-One short message: what file, which course type / relay type, and the resulting competition link `http://localhost:3000/competitions/<id>` (or the error). Remember the resolved file path; later steps of this command will reuse it.
+One short message: what file, which course type / relay type, and the resulting competition link `http://localhost:3000/competitions/<id>` (or the error). Remember the resolved file path; Step 5 reuses it.
 
 Then fix the competition fields the parser fills poorly (it stores the raw SportOrg description as `distance_type` and leaves `location` / `country` empty):
 
@@ -105,7 +105,7 @@ The parser matches file entries to existing runners fuzzily (`RunnerMatching`: s
    - `Different person` — the file entry should not be attached to this runner.
 5. Save the decisions to `<scratchpad>/decisions_<competition_id>.json` as a list of `{ result_id, runner_id, group, place, file: {...}, decision }` and print a short table: how many confirmed, how many flagged as different, and the flagged ones with their names.
 
-Do not change any data in this step. Later steps act on the decisions.
+Do not change any data in this step. Entries flagged `Different person` are fixed by the user in the web UI (reattach the result to the right runner, or create one) before the export in Step 8, which carries the final attachment.
 
 ## Step 6 — New runners: suggest existing duplicates (report only, no questions)
 
@@ -174,20 +174,25 @@ The user then provides the competition regulation document (a file name in `~/Do
 
 **ECN regulation summary** (from the federation rules, for reference when a document is unclear): each category gets a coefficient 0.1–2.0; M/W21E (or A if no E) = 2.0, M/W20 = 1.9, M/W18 = 1.8 (1.9 when there is no M/W20); without M/W21, M/WA = 2.0. National Championship final-stage categories and categories with a WRE course get the 1.5 championship bonus (applied as × 1.5 per the user's decision; the text literally says "se adaugă", add). Groups the user names as non-ECN (e.g. a KO "Final B" group) get no coefficient.
 
-## Step 8 — Patched results file for the manual production upload
+## Step 8 — Export the competition as JSON for the manual production upload
 
-Everything done above lives in the local DB. Production gets the same runner attachments by uploading a copy of the file in which each person's name / birth year is replaced by the stored values of the runner the result is attached to locally (after the Step 5 corrections and the merges the user made on the new-runners page). The parser's transliteration leaves Latin names unchanged, so on production the fuzzy matcher lands on the same runner.
+Everything done above lives in the local DB. Production gets the same state by uploading a JSON export of the local competition, written by `CompetitionJsonExporter` and imported by `CompetitionJsonParser` on `parser/file_results` (the controller detects the format by its `"format": "baza-orientare/competition"` marker). The export mirrors the database: competition fields (name, date, location, country, distance type, wre_id, `ecn`), groups with `ecn_coeficient` / `rang` / `clasa`, every result with place, time, `category_id`, `status`, `ecn_points`, `wre_points` and club, and the runner each result is attached to (`id`, `wre_id`, names, yob, gender, club). The original results file is not touched.
 
-1. Ask the user whether they finished merging on `http://localhost:3000/competitions/<id>/new_runners` (one `AskUserQuestion`: `Done, write the file` / `Not yet`). Do not write the file before the merges are done, since it reads the final runner of each result.
+On production the parser attaches each result by the runner **id** when that id still names the same person (same names, compatible yob), otherwise by `wre_id` / name checksum / fuzzy match through `Runner.add_runner`, and creates the runner from the exported attributes when nothing matches. Since the local DB is a fresh copy of production (Step 0), ids of existing runners are the same on both sides; runners created by this import are the ones production will create.
+
+1. Ask the user whether they finished merging on `http://localhost:3000/competitions/<id>/new_runners` and fixing any `Different person` entries from Step 5 (one `AskUserQuestion`: `Done, export` / `Not yet`). Do not export before that, since the file carries the final runner of each result.
 2. Run:
    ```bash
-   bin/rails runner .claude/skills/upload-results/patch_results_file.rb "<file>" <competition_id> ~/Downloads/<basename>_patched.<ext>
+   bin/rails runner .claude/skills/upload-results/export_competition_json.rb <competition_id> ~/Downloads/competition_<competition_id>.json
    ```
-   It pairs every file entry with its local result (group + place) and rewrites the person's family name, given name and `birth_date` (year only) in the embedded `var race` JSON (HTML) or in `results[].runner_name` / `date_of_birth` (JSON) whenever the stored runner differs from what the file would produce. The visible HTML tables are not touched. It refuses to write JSON containing `;` (the HTML parser splits on it).
-3. Print the change table (group, place, file name → stored name, yob change, runner id) and the warnings (entries with no local result, names that would not survive titlecase).
-   If Step 4 picked one of a person's duplicate results, remove the other one from the patched file's `results` array as well (the script only renames), re-serialise without `;`, and re-parse the file with `HtmlParser` to confirm the group's places are contiguous. SportOrg `result_msec` is milliseconds: 3692000 = 3692 s = 1:01:32.
-4. Print the **manual production checklist** the file cannot carry, collected from the earlier steps: the competition fields set in Step 4 (name, date, location, country, distance type), disqualified results added by hand, group moves / separate competitions, genders set in Step 6b, ECN flag + coefficients (and the KO fixed points, if any) from Step 7, group classes. The user applies these on production after uploading `<basename>_patched.<ext>` on `https://www.baza-orientare.md/parser/file_results` with the same course type as Step 2.
-5. Entries flagged `Different person` in Step 5 that got a new local runner still need a manual fix on production (the fuzzy matcher will attach them to the same wrong runner there): list them explicitly.
+   It writes the file and prints a summary (competition fields, per-group coefficient and result count, totals of results with ECN points / with a category) plus the **new runners** (created within 10 minutes of the competition) that production will create or match.
+3. Print the summary and the new-runners list in the chat, and the upload instruction: `https://www.baza-orientare.md/parser/file_results`, course type **Individual**, file `competition_<id>.json`. Re-uploading the same file is safe (existing results are found by membership + group, not duplicated).
+4. Print the short **production checklist** of what the export does *not* carry:
+   - groups moved to a separate competition (Step 4) need their own export (`export_competition_json.rb <other_id> ...`);
+   - after the upload, open the production new-runners page of the competition and check the runners it created against the list from point 3 (the fuzzy matcher there may attach one of them to an existing runner the local merge did not pick);
+   - the competition's categories / rang, if they were computed locally through the UI, are carried as `rang` and `category_id`; if they were not computed locally, run them on production as usual.
+   Fields, ECN flag, coefficients, points, genders (Step 6b), disqualified results added by hand and merges (Step 6) are all in the file and need no manual work.
+5. The export refuses relay competitions (`CompetitionJsonExporter` raises for relay distance types); see the relay section below.
 
 ## Relay files (Ștafetă) — what differs
 
@@ -196,6 +201,7 @@ Everything done above lives in the local DB. Production gets the same runner att
 - **Leg structure.** Bibs are `LTTT` (leg, team). The parser now takes each group's own leg count (3-leg elite, 4-leg youth can coexist) and orders legs by bib when the export has no `order` key. Legs count when their status is 1 or 16 (16 = marked by the organiser but still ranked) and they have a place and a time; teams with a disqualified / missing-punch leg (status 4) are skipped entirely (user decision 2026-10-15); list them in the report.
 - **Mixed `MW` groups** give legs no gender; matching then ignores gender, so women are attached to their existing runners. New runners created from such groups have `gender` nil — say so, they need it set in the UI.
 - Step 5 (`compare_runners.rb`) does not support relays; skip it and rely on Step 6.
+- Step 8 (`export_competition_json.rb`) does not support relays either: relay results live in `relay_results`, which the exporter does not read. Upload the relay copy of the HTML on production as before and apply the competition fields / ECN by hand there; export only the complementary individual competition.
 - Relay categories rang: 12 runners from the best teams of the group (best 4 teams of a 3-leg group, best 3 of a 4-leg group).
 - So far no relay has been ECN; still ask.
 
