@@ -1,14 +1,34 @@
 ---
 name: upload-results
-description: Import a results file (JSON or SportOrg HTML) from ~/Downloads as a competition, the same way the /parser/file_results upload form does. Asks interactively for the course type (individual / relay), then imports directly via bin/rails runner.
-argument-hint: <file-name-in-Downloads>
+description: Import a results file (JSON or SportOrg HTML) from ~/Downloads as a competition on localhost, the same way the /parser/file_results upload form does. First syncs the local database from Railway production, then imports via bin/rails runner, walks the runner checks (file vs DB, new-runner merges, genders, ECN), and finally writes a patched copy of the results file with the corrected runner names for the manual upload on production.
+argument-hint: <file-name-in-Downloads> [info-file]
 ---
 
 # Upload results from ~/Downloads
 
 Arguments: `$ARGUMENTS` — name of the results file inside `~/Downloads` (a bare name like `results.json`, or a full path; a URL is also accepted and resolved to the file with the same name in `~/Downloads`). Optional.
 
-Work through the steps in order. Do not skip the interactive step.
+Optional second argument: the competition info / regulation document in `~/Downloads` (PDF, Word, image), used for the competition details (Step 4) and ECN coefficients (Step 7).
+
+Work through the steps in order. Do not skip the interactive steps. The whole flow runs on **localhost**: production is never written to by this command. Production gets the result at the end as a patched results file (Step 8) that the user uploads by hand on `https://www.baza-orientare.md/parser/file_results`.
+
+## Step 0 — Sync the local database from production (interactive, destructive for local data)
+
+Everything after this step matches runners against the local DB, so it must be a fresh copy of production.
+
+1. `railway whoami`. If it says `Unauthorized`, ask the user to run `! railway login` (interactive, opens the browser) and wait; never run it yourself.
+2. Pull the dump:
+   ```bash
+   .claude/skills/upload-results/sync_db_from_prod.sh dump
+   ```
+   It writes `db_backups/prod_railway_<ts>.sql.gz` via `railway ssh -s Postgres` (`pg_dump` piped through gzip + base64) and verifies the gzip. Print the file and size.
+3. Show the local counts (`bin/rails runner 'puts "competitions=#{Competition.count} results=#{Result.count} runners=#{Runner.count}"'`) and ask with one `AskUserQuestion`: **Replace the local DB with this prod dump?** — options `Replace` / `Skip (keep local)`. Mention that the current local DB is kept as `orienteering_vue_development_old_<ts>` and a gzip backup lands in `db_backups/`.
+4. On `Replace`:
+   ```bash
+   .claude/skills/upload-results/sync_db_from_prod.sh restore db_backups/prod_railway_<ts>.sql.gz
+   ```
+   It backs up the local DB, restores the dump into `orienteering_vue_development_new`, prints the row counts, then swaps the databases by renaming (the dev server reconnects by itself). Print `local before` / `restored` / `local now` and the rollback command it ends with. If the restore errors, stop and show the error; the current local DB is untouched until the swap.
+5. Dumps older than a week in `db_backups/` are the user's to clean; do not delete anything.
 
 ## Step 1 — Locate the file
 
@@ -51,9 +71,17 @@ bin/rails runner 'c = (ARGV[0] =~ /json$/ ? RelayJsonParser : RelayHtmlParser).n
 
 If the runner raises, report the exception class, message and the first few backtrace lines that point into `app/`. Do not retry blindly.
 
-## Step 4 — Report
+## Step 4 — Report and competition details (interactive, ask before editing)
 
 One short message: what file, which course type / relay type, and the resulting competition link `http://localhost:3000/competitions/<id>` (or the error). Remember the resolved file path; later steps of this command will reuse it.
+
+Then fix the competition fields the parser fills poorly (it stores the raw SportOrg description as `distance_type` and leaves `location` / `country` empty):
+
+1. Read the current values: `bin/rails runner 'c = Competition.find(ARGV[0]); puts c.attributes.slice("competition_name", "date", "location", "country", "distance_type", "wre_id", "ecn").to_json' -- <id>`.
+2. Read the info file if one was given (PDF: `Read` tool or `pypdf`; Word: `textutil -convert txt -stdout`; image: `Read`). Without one, propose from the results file alone and say so.
+3. Propose, source in order: info file, results file, current value. `competition_name` = the official name; `date` = `YYYY-MM-DD`; `location` = locality, `country` = `Moldova` unless stated otherwise; `distance_type` = one of `Competition::DISTANCE_TYPES` (`Sprint`, `Medie`, `Lungă`, `Alegere`, `Knock-out Sprint`, `Labirint`, relays `Ștafetă clasică` / `Ștafetă sprint`, `Alta`), mapped from the file description (`короткая` → `Medie`, `Proba Sprint` → `Sprint`, `KO Sprint` → `Knock-out Sprint`, ...). `wre_id` only when the document gives one. `ecn` is decided in Step 7.
+4. **Ask before editing**: one `AskUserQuestion` with a table `field | current | proposed | source`, options `Apply` / `Change something`. On `Change something` ask what to change (plain question) and show the table again.
+5. Apply with `bin/rails runner 'Competition.find(ARGV[0]).update!(JSON.parse(ARGV[1]))' -- <id> '<json>'`, re-read the values and print `field | before | after`. Keep the applied values for the Step 8 checklist.
 
 Also report two things the HTML parser silently drops, read straight from the `var race` JSON:
 - **Disqualified / unranked entries** (`place` ≤ 0, `status_comment` = `descalificat`): the parser skips them. The user may want them added with place 0 and time 3599 (00:59:59), attached to the existing runner by id (look the runner up ignoring gender), through `ResultProcessor.new(runner_id:, group_id:, membership: <club>, place:, time:, category_id: Category::NO_CATEGORY_ID).add_result`.
@@ -145,6 +173,21 @@ The user then provides the competition regulation document (a file name in `~/Do
 6. Report the per-group table and link `http://localhost:3000/competitions/<competition_id>`.
 
 **ECN regulation summary** (from the federation rules, for reference when a document is unclear): each category gets a coefficient 0.1–2.0; M/W21E (or A if no E) = 2.0, M/W20 = 1.9, M/W18 = 1.8 (1.9 when there is no M/W20); without M/W21, M/WA = 2.0. National Championship final-stage categories and categories with a WRE course get the 1.5 championship bonus (applied as × 1.5 per the user's decision; the text literally says "se adaugă", add). Groups the user names as non-ECN (e.g. a KO "Final B" group) get no coefficient.
+
+## Step 8 — Patched results file for the manual production upload
+
+Everything done above lives in the local DB. Production gets the same runner attachments by uploading a copy of the file in which each person's name / birth year is replaced by the stored values of the runner the result is attached to locally (after the Step 5 corrections and the merges the user made on the new-runners page). The parser's transliteration leaves Latin names unchanged, so on production the fuzzy matcher lands on the same runner.
+
+1. Ask the user whether they finished merging on `http://localhost:3000/competitions/<id>/new_runners` (one `AskUserQuestion`: `Done, write the file` / `Not yet`). Do not write the file before the merges are done, since it reads the final runner of each result.
+2. Run:
+   ```bash
+   bin/rails runner .claude/skills/upload-results/patch_results_file.rb "<file>" <competition_id> ~/Downloads/<basename>_patched.<ext>
+   ```
+   It pairs every file entry with its local result (group + place) and rewrites the person's family name, given name and `birth_date` (year only) in the embedded `var race` JSON (HTML) or in `results[].runner_name` / `date_of_birth` (JSON) whenever the stored runner differs from what the file would produce. The visible HTML tables are not touched. It refuses to write JSON containing `;` (the HTML parser splits on it).
+3. Print the change table (group, place, file name → stored name, yob change, runner id) and the warnings (entries with no local result, names that would not survive titlecase).
+   If Step 4 picked one of a person's duplicate results, remove the other one from the patched file's `results` array as well (the script only renames), re-serialise without `;`, and re-parse the file with `HtmlParser` to confirm the group's places are contiguous. SportOrg `result_msec` is milliseconds: 3692000 = 3692 s = 1:01:32.
+4. Print the **manual production checklist** the file cannot carry, collected from the earlier steps: the competition fields set in Step 4 (name, date, location, country, distance type), disqualified results added by hand, group moves / separate competitions, genders set in Step 6b, ECN flag + coefficients (and the KO fixed points, if any) from Step 7, group classes. The user applies these on production after uploading `<basename>_patched.<ext>` on `https://www.baza-orientare.md/parser/file_results` with the same course type as Step 2.
+5. Entries flagged `Different person` in Step 5 that got a new local runner still need a manual fix on production (the fuzzy matcher will attach them to the same wrong runner there): list them explicitly.
 
 ## Relay files (Ștafetă) — what differs
 
